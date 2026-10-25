@@ -1,0 +1,8 @@
+agent-framework
+agent-framework-openai
+agent-framework-devui
+azure-identity
+aiohttp
+streamlit
+python-dotenv
+pydantic>=2
