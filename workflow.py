@@ -1,0 +1,52 @@
+"""The handoff workflow (concierge -> flight agent) and a small helper to chat with it."""
+from agent_framework.orchestrations import HandoffAgentUserRequest, HandoffBuilder
+
+from concierge import build_concierge
+from flight_agent import build_flight_agent
+from models import TripRequest, UserProfile
+from profile_store import ProfileStore
+
+def build_travel_workflow(trip: TripRequest, profile: UserProfile | None = None, store: ProfileStore | None = None):
+    concierge = build_concierge(trip, profile, store)
+    flight_agent = build_flight_agent(trip, profile)
+    return (
+        HandoffBuilder(name="travel_agent", participants=[concierge, flight_agent])
+        .with_start_agent(concierge)
+        .add_handoff(concierge, [flight_agent])
+        .add_handoff(flight_agent, [concierge])
+        .build()
+    )
+
+class TravelChat:
+    """Sends one traveller message into the workflow and collects each agent's reply.
+    
+    The wokflow pauses whenever an agent replies without handing off (a 'request_info' event)."""
+
+    def __init__(self, trip: TripRequest, profile: UserProfile | None = None, store: ProfileStore | None = None):
+        self.trip = trip
+        self.profile = profile
+        self.workflow = build_travel_workflow(trip, profile, store)
+        self.pending = []  # paused requests waiting for the traveller's next message
+        self.current_agent = "concierge"
+
+    async def send(self, text: str) -> list[str, str]:
+        if self.pending:
+            responses = {r.request_id: HandoffAgentUserRequest.create_response(text) for r in self.pending}
+            stream = self.workflow.run(responses=responses, stream=True)
+        else:
+            stream = self.workflow.run(text, stream=True)
+        self.pending = []
+
+        replies: dict[str, str] = {} # agent name -> reply text, in the order they spoke
+        async for event in stream:
+            if event.type == "output":
+                chunk = getattr(event.data, "text", "") or ""
+                if chunk:
+                    replies[event.executor_id] = replies.get(event.executor_id, "") + chunk
+            elif event.type == "request_info" and isinstance(event.data, HandoffAgentUserRequest):
+                agent = event.source_executor_id or event.executor_id or "agent"
+                self.pending.append(event)
+                self.current_agent = agent
+                if not replies.get(agent):
+                    replies[agent] = event.data.agent_response.text
+        return [(agent, text) for agent, text in replies.items() if text.strip()]

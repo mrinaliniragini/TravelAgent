@@ -1,7 +1,11 @@
 import asyncio
-
 import streamlit as st
 from dotenv import load_dotenv
+from pathlib import Path
+from workflow import TravelChat
+from models import TripRequest  # noqa: E402
+from profile_store import ProfileStore, clean_user_id  # noqa: E402
+
 
 load_dotenv()
 
@@ -9,63 +13,102 @@ from concierge import build_concierge  # noqa: E402
 from models import TripRequest  # noqa: E402
 
 GREETING = "Hi! I'm your travel concierge. Where would you like to go, and where are you flying from?"
+AGENT_LABELS = {"concierge": "🛎️ Concierge", "flight_agent": "✈️ Flight specialist"}
 
 st.set_page_config(page_title="Travel agent", page_icon="✈️")
 st.title("✈️ Travel agent")
 
-
-def init_state():
-    # One event loop per browser session: the async OpenAI client must stay on the same loop across turns.
-    st.session_state.loop = asyncio.new_event_loop()
-    st.session_state.trip = TripRequest()
-    st.session_state.agent = build_concierge(st.session_state.trip)
-    st.session_state.agent_session = st.session_state.agent.create_session()
-    st.session_state.messages = [{"role": "assistant", "content": GREETING}]
+@st.cache_resource
+def get_profile_store() -> ProfileStore:
+    return ProfileStore()  # one connection to Table Storage, shared by all browser sessions
 
 
-if "trip" not in st.session_state:
-    init_state()
+def init_state(user_id: str):
+    # One event loop per browser session: the async clients must stay on the same loop across turns.
+        st.session_state.loop = asyncio.new_event_loop()
+        st.session_state.user_id = user_id
+        store = get_profile_store()
+        st.session_state.profile = store.get(user_id)
+        st.session_state.trip = TripRequest()
+        st.session_state.chat = TravelChat(st.session_state.trip, st.session_state.profile, store)
+        name = st.session_state.profile.display_name
+        greeting = GREETING if not name else f"Welcome back, {name}! Where would you like to go this time?"
+        st.session_state.messages = [{"role": "assistant", "agent": "concierge", "content": greeting}]
 
 
-def ask_agent(prompt: str) -> str:
-    async def _run():
-        
-        response = await st.session_state.agent.run(prompt, session=st.session_state.agent_session)
-        return response.text
-
-    return st.session_state.loop.run_until_complete(_run())
-
-
-# Sidebar: live view of the TripRequest, so you can verify the "done" criteria
+# Until Phase 5 adds proper sign-in, the traveller types an email or user ID to load their profile.
 with st.sidebar:
-    st.subheader("Trip request")
+    entered_id = clean_user_id(st.text_input("Your email or user ID", value=st.session_state.get("user_id", "")))
+if not entered_id:
+    st.info("Enter your email or user ID in the sidebar to start.")
+    st.stop()
+if st.session_state.get("user_id") != entered_id:
+    init_state(entered_id)
+
+
+def ask_workflow(prompt: str) -> list[tuple[str, str]]:
+    return st.session_state.loop.run_until_complete(st.session_state.chat.send(prompt))
+
+
+def show_flight(label, flight):
+    st.markdown(f"**{label}:** {flight.airline} {flight.flight_number}  \n"
+                f"{flight.departure:%a %d %b %H:%M} → {flight.arrival:%H:%M} · "
+                f"{'non-stop' if flight.stops == 0 else f'{flight.stops} stop'} · ${flight.price_per_person:,.0f} pp")
+
+
+with st.sidebar:
     trip: TripRequest = st.session_state.trip
-    st.json(trip.model_dump(mode="json"))
+    st.caption(f"Talking to: {AGENT_LABELS.get(st.session_state.chat.current_agent, st.session_state.chat.current_agent)}")
+
+    st.subheader("Your profile")
+    profile = st.session_state.profile
+    if profile.is_empty():
+        st.caption("Nothing saved yet. Tell the concierge your preferences, e.g. \"I always fly Qantas\".")
+    else:
+        st.json(profile.model_dump(exclude={"user_id"}, exclude_none=True))
+
+    st.subheader("Trip request")
+    st.json(trip.model_dump(mode="json", exclude={"outbound_flight", "return_flight", "flight_booking_ref"}))
     missing = trip.missing_fields()
     if trip.confirmed:
-        st.success("Confirmed — ready for the flight agent")
+        st.success("Trip confirmed")
     elif missing:
         st.warning("Missing: " + ", ".join(missing))
     else:
-        st.info("Complete — awaiting confirmation")
+        st.info("Complete, awaiting confirmation")
+
+    st.subheader("Flights")
+    if trip.outbound_flight:
+        show_flight("Outbound", trip.outbound_flight)
+    if trip.return_flight:
+        show_flight("Return", trip.return_flight)
+    if trip.outbound_flight:
+        st.markdown(f"**Total for {trip.passengers()}:** ${trip.flights_total():,.0f} AUD")
+    else:
+        st.caption("No flights selected yet")
+    if trip.flight_booking_ref:
+        st.success(f"Booked: {trip.flight_booking_ref}")
+
     if st.button("Start over"):
-        st.session_state.clear()
+        init_state(st.session_state.user_id)  # new trip, same traveller (profile is kept)
         st.rerun()
 
 for msg in st.session_state.messages:
     with st.chat_message(msg["role"]):
+        if msg["role"] == "assistant":
+            st.caption(AGENT_LABELS.get(msg["agent"], msg["agent"]))
         st.markdown(msg["content"])
 
 if prompt := st.chat_input("Type your message"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
-    with st.chat_message("assistant"):
-        with st.spinner("Thinking..."):
-            try:
-                reply = ask_agent(prompt)
-            except Exception as e:  # surface auth/config errors in the UI during development
-                reply = f"Sorry, something went wrong: `{e}`"
-        st.markdown(reply)
-    st.session_state.messages.append({"role": "assistant", "content": reply})
-    st.rerun()  # refresh the sidebar with the updated TripRequest
+    with st.spinner("Thinking..."):
+        try:
+            replies = ask_workflow(prompt)
+        except Exception as e:  # show the full error while developing
+            st.exception(e)
+            replies = [("concierge", f"Sorry, something went wrong: `{e}`")]
+    for agent, text in replies:
+        st.session_state.messages.append({"role": "assistant", "agent": agent, "content": text})
+    st.rerun()  # redraw the chat and refresh the sidebar

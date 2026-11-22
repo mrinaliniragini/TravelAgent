@@ -2,3 +2,8 @@
 __pycache__/concierge.cpython-313.pyc
 __pycache__/core.cpython-313.pyc
 __pycache__/models.cpython-313.pyc
+__pycache__/flight_agent.cpython-313.pyc
+__pycache__/mock_flights.cpython-313.pyc
+__pycache__/profile_memory.cpython-313.pyc
+__pycache__/profile_store.cpython-313.pyc
+__pycache__/workflow.cpython-313.pyc
