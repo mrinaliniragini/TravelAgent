@@ -149,3 +149,4 @@ def build_flight_agent(trip: TripRequest, profile: UserProfile | None = None) ->
         tools=[tools.search_flights, tools.select_flight, tools.book_flights],
         context_providers=[ProfileContextProvider(profile)] if profile is not None else [],
     )
+

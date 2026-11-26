@@ -6,3 +6,4 @@ aiohttp
 streamlit
 python-dotenv
 pydantic>=2
+azure-data-tables

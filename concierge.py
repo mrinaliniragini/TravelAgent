@@ -2,7 +2,7 @@ import json
 from datetime import date
 from typing import Annotated, Optional
 
-from agent_framework import Agent
+from agent_framework import Agent, InMemoryHistoryProvider
 from pydantic import Field
 
 from core import getfoundryclient
@@ -130,6 +130,7 @@ def build_concierge(trip: TripRequest, profile: UserProfile | None = None, store
     context_providers = []
     if profile is not None:
         context_providers.append(ProfileContextProvider(profile))
+        context_providers.append(InMemoryHistoryProvider())
         if store is not None:
             agent_tools.append(ProfileTools(profile, store).remember_preference)
     return Agent(
