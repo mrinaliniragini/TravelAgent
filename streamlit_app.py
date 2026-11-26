@@ -1,19 +1,16 @@
 import asyncio
+
 import streamlit as st
 from dotenv import load_dotenv
-from pathlib import Path
-from workflow import TravelChat
+
+load_dotenv()  # load .env before importing the agents
+
 from models import TripRequest  # noqa: E402
 from profile_store import ProfileStore, clean_user_id  # noqa: E402
-
-
-load_dotenv()
-
-from concierge import build_concierge  # noqa: E402
-from models import TripRequest  # noqa: E402
+from workflow import TravelChat  # noqa: E402
 
 GREETING = "Hi! I'm your travel concierge. Where would you like to go, and where are you flying from?"
-AGENT_LABELS = {"concierge": "🛎️ Concierge", "flight_agent": "✈️ Flight specialist"}
+AGENT_LABELS = {"concierge": "🛎️ Concierge", "flight_agent": "✈️ Flight specialist", "hotel_agent": "🏨 Hotel specialist"}
 
 st.set_page_config(page_title="Travel agent", page_icon="✈️")
 st.title("✈️ Travel agent")
@@ -25,15 +22,15 @@ def get_profile_store() -> ProfileStore:
 
 def init_state(user_id: str):
     # One event loop per browser session: the async clients must stay on the same loop across turns.
-        st.session_state.loop = asyncio.new_event_loop()
-        st.session_state.user_id = user_id
-        store = get_profile_store()
-        st.session_state.profile = store.get(user_id)
-        st.session_state.trip = TripRequest()
-        st.session_state.chat = TravelChat(st.session_state.trip, st.session_state.profile, store)
-        name = st.session_state.profile.display_name
-        greeting = GREETING if not name else f"Welcome back, {name}! Where would you like to go this time?"
-        st.session_state.messages = [{"role": "assistant", "agent": "concierge", "content": greeting}]
+    st.session_state.loop = asyncio.new_event_loop()
+    st.session_state.user_id = user_id
+    store = get_profile_store()
+    st.session_state.profile = store.get(user_id)
+    st.session_state.trip = TripRequest()
+    st.session_state.chat = TravelChat(st.session_state.trip, st.session_state.profile, store)
+    name = st.session_state.profile.display_name
+    greeting = GREETING if not name else f"Welcome back, {name}! Where would you like to go this time?"
+    st.session_state.messages = [{"role": "assistant", "agent": "concierge", "content": greeting}]
 
 
 # Until Phase 5 adds proper sign-in, the traveller types an email or user ID to load their profile.
@@ -56,6 +53,14 @@ def show_flight(label, flight):
                 f"{'non-stop' if flight.stops == 0 else f'{flight.stops} stop'} · ${flight.price_per_person:,.0f} pp")
 
 
+def show_hotel(hotel):
+    extras = " · ".join(x for x, on in [("breakfast", hotel.breakfast_included),
+                                        ("free cancellation", hotel.free_cancellation)] if on)
+    st.markdown(f"**{hotel.name}** {'★' * hotel.stars}  \n{hotel.area} · {hotel.room_type} · {hotel.guest_rating}/10  \n"
+                f"{hotel.check_in:%a %d %b} → {hotel.check_out:%a %d %b} · {hotel.nights} nights · "
+                f"{hotel.rooms} room{'s' if hotel.rooms > 1 else ''}" + (f"  \n{extras}" if extras else ""))
+
+
 with st.sidebar:
     trip: TripRequest = st.session_state.trip
     st.caption(f"Talking to: {AGENT_LABELS.get(st.session_state.chat.current_agent, st.session_state.chat.current_agent)}")
@@ -68,7 +73,8 @@ with st.sidebar:
         st.json(profile.model_dump(exclude={"user_id"}, exclude_none=True))
 
     st.subheader("Trip request")
-    st.json(trip.model_dump(mode="json", exclude={"outbound_flight", "return_flight", "flight_booking_ref"}))
+    st.json(trip.model_dump(mode="json", exclude={"outbound_flight", "return_flight", "flight_booking_ref",
+                                                  "hotel", "hotel_booking_ref"}))
     missing = trip.missing_fields()
     if trip.confirmed:
         st.success("Trip confirmed")
@@ -88,6 +94,18 @@ with st.sidebar:
         st.caption("No flights selected yet")
     if trip.flight_booking_ref:
         st.success(f"Booked: {trip.flight_booking_ref}")
+
+    st.subheader("Hotel")
+    if trip.hotel:
+        show_hotel(trip.hotel)
+        st.markdown(f"**Total:** ${trip.hotel_total():,.0f} AUD")
+    else:
+        st.caption("No hotel selected yet")
+    if trip.hotel_booking_ref:
+        st.success(f"Booked: {trip.hotel_booking_ref}")
+
+    if trip.flight_booking_ref or trip.hotel_booking_ref:
+        st.markdown(f"### Trip total: ${trip.flights_total() + trip.hotel_total():,.0f} AUD")
 
     if st.button("Start over"):
         init_state(st.session_state.user_id)  # new trip, same traveller (profile is kept)

@@ -1,26 +1,33 @@
-"""The handoff workflow (concierge -> flight agent) and a small helper to chat with it."""
+"""The handoff workflow (concierge <-> flight agent <-> hotel agent) and a small helper to chat with it."""
 from agent_framework.orchestrations import HandoffAgentUserRequest, HandoffBuilder
 
 from concierge import build_concierge
 from flight_agent import build_flight_agent
+from hotel_agent import build_hotel_agent
 from models import TripRequest, UserProfile
 from profile_store import ProfileStore
+
 
 def build_travel_workflow(trip: TripRequest, profile: UserProfile | None = None, store: ProfileStore | None = None):
     concierge = build_concierge(trip, profile, store)
     flight_agent = build_flight_agent(trip, profile)
+    hotel_agent = build_hotel_agent(trip, profile)
     return (
-        HandoffBuilder(name="travel_agent", participants=[concierge, flight_agent])
+        HandoffBuilder(name="travel_agent", participants=[concierge, flight_agent, hotel_agent])
         .with_start_agent(concierge)
-        .add_handoff(concierge, [flight_agent])
-        .add_handoff(flight_agent, [concierge])
+        .add_handoff(concierge, [flight_agent])               # trip confirmed -> flights
+        .add_handoff(flight_agent, [concierge, hotel_agent])  # trip details change -> concierge; flights booked -> hotels
+        .add_handoff(hotel_agent, [flight_agent, concierge])  # different flights -> flights; trip details change -> concierge
         .build()
     )
 
+
 class TravelChat:
     """Sends one traveller message into the workflow and collects each agent's reply.
-    
-    The wokflow pauses whenever an agent replies without handing off (a 'request_info' event)."""
+
+    The workflow pauses whenever an agent replies without handing off (a 'request_info' event).
+    The next traveller message is sent as the answer to that pause.
+    """
 
     def __init__(self, trip: TripRequest, profile: UserProfile | None = None, store: ProfileStore | None = None):
         self.trip = trip
@@ -29,7 +36,7 @@ class TravelChat:
         self.pending = []  # paused requests waiting for the traveller's next message
         self.current_agent = "concierge"
 
-    async def send(self, text: str) -> list[str, str]:
+    async def send(self, text: str) -> list[tuple[str, str]]:
         if self.pending:
             responses = {r.request_id: HandoffAgentUserRequest.create_response(text) for r in self.pending}
             stream = self.workflow.run(responses=responses, stream=True)
@@ -37,7 +44,7 @@ class TravelChat:
             stream = self.workflow.run(text, stream=True)
         self.pending = []
 
-        replies: dict[str, str] = {} # agent name -> reply text, in the order they spoke
+        replies: dict[str, str] = {}  # agent name -> reply text, in the order they spoke
         async for event in stream:
             if event.type == "output":
                 chunk = getattr(event.data, "text", "") or ""

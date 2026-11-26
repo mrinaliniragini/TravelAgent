@@ -1,6 +1,7 @@
 from datetime import date, datetime
 from typing import Optional
 from pydantic import BaseModel
+from math import ceil
 
 REQUIRED_FIELDS = ["origin", "destination", "departure_date", "adults", "preferred_airline"]
 
@@ -42,6 +43,25 @@ class FlightOption(BaseModel):
     price_per_person: float
     currency: str = "AUD"
 
+class HotelOption(BaseModel):
+    """One hotel the traveller has chosen (copied from a search result)."""
+
+    hotel_id: str
+    name: str
+    city: str
+    area: str
+    stars: int
+    guest_rating: float
+    room_type: str
+    check_in: date
+    check_out: date
+    nights: int
+    rooms: int
+    price_per_night: float  # per room
+    free_cancellation: bool
+    breakfast_included: bool
+    currency: str = "AUD"
+
 class TripRequest(BaseModel):
     """Everything the concierge must collect before handing off to the flight agent."""
 
@@ -54,6 +74,8 @@ class TripRequest(BaseModel):
     children: int = 0
     preferred_airline: Optional[str] = None # an airline name, or "any"
     confirmed: bool = False
+    hotel: Optional[HotelOption] = None
+    hotel_booking_ref: Optional[str] = None
 
     # Phase 2: filled in by the flight agent
     outbound_flight: Optional[FlightOption] = None
@@ -91,9 +113,35 @@ class TripRequest(BaseModel):
             legs = [f for f in (self.outbound_flight, self.return_flight) if f]
             return sum(f.price_per_person for f in legs) * self.passengers()
     
+    def flights_chosen(self) -> bool:
+        """True once every leg of the trip has a flight selected."""
+        return self.outbound_flight is not None and (self.one_way or self.return_flight is not None)
+
+    # --- Phase 3: hotel helpers -------------------------------------------------
+
+    def hotel_check_in(self) -> Optional[date]:
+        """Check in on the day the outbound flight LANDS (it may land the day after it leaves)."""
+        return self.outbound_flight.arrival.date() if self.outbound_flight else None
+
+    def hotel_check_out(self) -> Optional[date]:
+        """Check out on the day the return flight LEAVES. None for one-way trips."""
+        return self.return_flight.departure.date() if self.return_flight else None
+
+    def default_rooms(self) -> int:
+        return max(1, ceil((self.adults or 1) / 2))  # two adults per room; children share
+
+    def hotel_total(self) -> float:
+        h = self.hotel
+        return h.price_per_night * h.nights * h.rooms if h else 0.0
+
+    def clear_hotel(self) -> None:
+        self.hotel = None
+        self.hotel_booking_ref = None
+
     def clear_flights(self) -> None:
-            """Called when trip details change, so old flight choices don't linger."""
-            self.outbound_flight = None
-            self.return_flight = None
-            self.flight_booking_ref = None
+        """Called when trip details change. The hotel depends on the flights, so it goes too."""
+        self.outbound_flight = None
+        self.return_flight = None
+        self.flight_booking_ref = None
+        self.clear_hotel()  
     

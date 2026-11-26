@@ -3,17 +3,13 @@ import random
 import string
 from datetime import date
 from typing import Annotated, Optional
-
 from agent_framework import Agent
 from dotenv import load_dotenv
 from pydantic import Field
-
 from core import getfoundryclient
 from models import FlightOption, TripRequest, UserProfile
 from profile_memory import ProfileContextProvider
 from mock_flights import NO_PREFERENCE, airline_matches, generate_flights
-from models import FlightOption, TripRequest, UserProfile
-from profile_memory import ProfileContextProvider
 
 load_dotenv()
 
@@ -96,9 +92,19 @@ class FlightTools:
         else:
             self.trip.return_flight = option
         self.trip.flight_booking_ref = None
+
+        # Phase 3: a hotel chosen for other flight dates no longer fits
+        hotel = self.trip.hotel
+        hotel_cleared = False
+        if hotel and (hotel.check_in != self.trip.hotel_check_in()
+                      or (self.trip.return_flight and hotel.check_out != self.trip.hotel_check_out())):
+            self.trip.clear_hotel()
+            hotel_cleared = True
+
         still_needed = "return" if (not self.trip.one_way and self.trip.return_flight is None) else None
         return json.dumps({"ok": True, "selected": leg_name, "flight": option.model_dump(mode="json"),
-                           "still_needed": still_needed, "total_so_far": self.trip.flights_total()})
+                           "still_needed": still_needed, "total_so_far": self.trip.flights_total(),
+                           "hotel_cleared_because_dates_changed": hotel_cleared})
 
     def book_flights(self) -> str:
         """Book the selected flights. Call ONLY after the traveller explicitly says yes to booking."""
@@ -133,9 +139,14 @@ How to work:
   Call book_flights ONLY after they clearly say yes. Then give them the booking reference.
 - If the traveller wants to change the origin, destination, dates, number of travellers or airline preference,
   hand the conversation back to the concierge with your handoff tool. Don't change those yourself.
-- Hotels aren't available yet. If asked, say hotel booking is coming soon and carry on with the flights."""
+- After book_flights succeeds, give the booking reference and ask if they'd also like a hotel.
+  If they say yes, tell them in one short sentence you're passing them to the hotel specialist and hand off
+  to the hotel agent with your handoff tool in the same turn. If they say no, wish them a good trip.
+- If the hotel agent hands the conversation to you, the traveller wants different flights. Search again,
+  and once the new flights are booked, hand back to the hotel agent so the hotel can be checked.
+- If select_flight says hotel_cleared_because_dates_changed, tell the traveller their hotel no longer matches
+  the new dates and has been removed, and offer to find a new one after booking."""
 
-client=getfoundryclient()
 
 def build_flight_agent(trip: TripRequest, profile: UserProfile | None = None) -> Agent:
     tools = FlightTools(trip)
@@ -149,4 +160,3 @@ def build_flight_agent(trip: TripRequest, profile: UserProfile | None = None) ->
         tools=[tools.search_flights, tools.select_flight, tools.book_flights],
         context_providers=[ProfileContextProvider(profile)] if profile is not None else [],
     )
-
