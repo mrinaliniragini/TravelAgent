@@ -48,8 +48,10 @@ class TravelChat:
         async for event in stream:
             if event.type == "output":
                 chunk = getattr(event.data, "text", "") or ""
-                if chunk:
-                    replies[event.executor_id] = replies.get(event.executor_id, "") + chunk
+                current = replies.get(event.executor_id, "")
+                # Some model connections send the whole reply again at the end of the stream. Skip that copy.
+                if chunk and chunk != current:
+                    replies[event.executor_id] = current + chunk
             elif event.type == "request_info" and isinstance(event.data, HandoffAgentUserRequest):
                 agent = event.source_executor_id or event.executor_id or "agent"
                 self.pending.append(event)

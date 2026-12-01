@@ -123,9 +123,12 @@ How to work:
 - When the traveller picks a hotel, call select_hotel with its hotel_id, summarise it with the total,
   and ask if they'd like to book. Call book_hotel ONLY after they clearly say yes. Then give the booking reference
   and a short summary of the whole trip: flights, hotel and both booking references.
-- If the traveller wants different flights or flight times, hand the conversation to the flight agent.
-- If they want to change the origin, destination, dates or number of travellers, hand it to the concierge.
+- FLIGHT changes go to the FLIGHT AGENT, not the concierge: a different flight, flight time or airline.
+- TRIP changes go to the CONCIERGE: a different origin, destination, travel dates or number of travellers.
   Don't change those yourself.
+- Handing over means CALLING your handoff tool. Never just say "I'll hand you over": if you say it,
+  you must call the handoff tool in that same turn. Don't ask follow-up questions first; the other
+  agent will ask them.
 - If they don't want a hotel, say that's fine and wish them a good trip."""
 
 
