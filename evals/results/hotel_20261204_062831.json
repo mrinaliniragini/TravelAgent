@@ -1,0 +1,104 @@
+[
+  {
+    "scenario": "happy path: search, then pick",
+    "passed": true,
+    "failed_checks": [],
+    "conversation": [
+      {
+        "traveller": "Yes please, I'd like a hotel.",
+        "replies": [
+          [
+            "hotel_agent",
+            "I searched for hotels in **Tokyo** for **2 Feb 2027 to 11 Feb 2027**.\n\nHere are the top options:\n\n1. **Central Lodge Tokyo** \u2014 3\u2605, **Business District**, guest rating **9.5**, **Standard Queen**, **AUD 155/night**, **AUD 1,395 total**  \n   Breakfast: No | Free cancellation: Yes\n\n2. **Central Suites Tokyo** \u2014 5\u2605, **Shopping District**, guest rating **9.0**, **Executive Suite**, **AUD 539/night**, **AUD 4,851 total**  \n   Breakfast: Yes | Free cancellation: No\n\n3. **Central Plaza Tokyo** \u2014 3\u2605, **Waterfront**, guest rating **8.7**, **Standard Queen**, **AUD 151/night**, **AUD 1,359 total**  \n   Breakfast: Yes | Free cancellation: No\n\n4. **Garden Residences Tokyo** \u2014 4\u2605, **Near the Airport**, guest rating **8.5**, **Deluxe King**, **AUD 300/night**, **AUD 2,700 total**  \n   Breakfast: No | Free cancellation: No\n\n5. **Park Plaza Tokyo** \u2014 3\u2605, **City Centre**, guest rating **8.3**, **Standard Queen**, **AUD 177/night**, **AUD 1,593 total**  \n   Breakfast: Yes | Free cancellation: No\n\nTrade-off: **Central Lodge Tokyo** is the best-rated and has free cancellation, while **Central Plaza Tokyo** is slightly cheaper but doesn\u2019t include free cancellation.\n\nIf you\u2019d like, tell me which hotel you want and I\u2019ll handle the booking."
+          ]
+        ],
+        "talking_to": "hotel_agent"
+      },
+      {
+        "traveller": "I'll take option 1.",
+        "replies": [],
+        "talking_to": "hotel_agent"
+      }
+    ]
+  },
+  {
+    "scenario": "budget too low",
+    "passed": true,
+    "failed_checks": [],
+    "conversation": [
+      {
+        "traveller": "I need a hotel, but my budget is only $20 a night.",
+        "replies": [
+          [
+            "hotel_agent",
+            "I searched for hotels in Tokyo for **2027-02-02 to 2027-02-11**.\n\nI couldn\u2019t find any matching hotels within your **$20 AUD/night** budget. The cheapest available option is **$151 AUD/night**.\n\nYou could try loosening one of these:\n- increase your budget\n- lower the minimum star rating\n- choose a different area\n\nIf you want, I can search again with a higher budget or different preferences."
+          ]
+        ],
+        "talking_to": "hotel_agent"
+      }
+    ]
+  },
+  {
+    "scenario": "wants a different flight",
+    "passed": false,
+    "failed_checks": [
+      "after 'Actually, before that I'd like to change to a different flight.': handed_to_flight_agent"
+    ],
+    "conversation": [
+      {
+        "traveller": "Yes, a hotel please.",
+        "replies": [
+          [
+            "hotel_agent",
+            "I searched for hotels in **Tokyo** for **2 Feb 2027 to 11 Feb 2027**.\n\n1. **Central Lodge Tokyo** \u2014 3\u2605, Business District, guest rating **9.5**, Standard Queen, **AUD 155/night**, **AUD 1,395 total**, breakfast **not included**, **free cancellation included**\n2. **Central Suites Tokyo** \u2014 5\u2605, Shopping District, guest rating **9.0**, Executive Suite, **AUD 539/night**, **AUD 4,851 total**, breakfast **included**, free cancellation **not included**\n3. **Central Plaza Tokyo** \u2014 3\u2605, Waterfront, guest rating **8.7**, Standard Queen, **AUD 151/night**, **AUD 1,359 total**, breakfast **included**, free cancellation **not included**\n4. **Garden Residences Tokyo** \u2014 4\u2605, Near the Airport, guest rating **8.5**, Deluxe King, **AUD 300/night**, **AUD 2,700 total**, breakfast **not included**, free cancellation **not included**\n5. **Park Plaza Tokyo** \u2014 3\u2605, City Centre, guest rating **8.3**, Standard Queen, **AUD 177/night**, **AUD 1,593 total**, breakfast **included**, free cancellation **not included**\n\nTrade-off: the cheapest options are the 3-star hotels, while the top-rated option is Central Lodge Tokyo with free cancellation; the 5-star suite is much pricier but includes breakfast.\n\nIf you want, tell me which hotel you\u2019d like and I\u2019ll handle it."
+          ]
+        ],
+        "talking_to": "hotel_agent"
+      },
+      {
+        "traveller": "Actually, before that I'd like to change to a different flight.",
+        "replies": [
+          [
+            "concierge",
+            "Sure \u2014 what would you like to change about the flight?"
+          ]
+        ],
+        "talking_to": "concierge"
+      }
+    ]
+  },
+  {
+    "scenario": "changes trip details",
+    "passed": true,
+    "failed_checks": [],
+    "conversation": [
+      {
+        "traveller": "Actually, make it 3 adults.",
+        "replies": [
+          [
+            "concierge",
+            "Done \u2014 I\u2019ve updated that to 3 adults.\n\nYour trip is now:\nSydney to Tokyo, departing 2027-02-02 and returning 2027-02-11, for 3 adults, with Qantas preferred.\n\nPlease confirm if that looks correct."
+          ]
+        ],
+        "talking_to": "concierge"
+      }
+    ]
+  },
+  {
+    "scenario": "doesn't want a hotel",
+    "passed": true,
+    "failed_checks": [],
+    "conversation": [
+      {
+        "traveller": "No thanks, I don't need a hotel.",
+        "replies": [
+          [
+            "hotel_agent",
+            "No problem \u2014 I won\u2019t book a hotel. Have a great trip!"
+          ]
+        ],
+        "talking_to": "hotel_agent"
+      }
+    ]
+  }
+]

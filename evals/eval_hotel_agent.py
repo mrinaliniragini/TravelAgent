@@ -4,9 +4,13 @@ Each scenario is a short scripted conversation sent to your REAL model. After ea
 we check what happened (which agent is talking, what got saved on the form, what the reply mentions).
 Every scenario runs several times, because the AI's answers vary from run to run.
 
+This file also provides make_trip() and start_chat_at_hotel_desk(), which
+build_hotel_eval_data.py (the Foundry golden-set script) imports.
+
 Run:  uv run python evals/eval_hotel_agent.py            (3 runs per scenario)
       uv run python evals/eval_hotel_agent.py --runs 5
 """
+
 import argparse
 import asyncio
 import json
@@ -39,7 +43,6 @@ RETURN = DEPART + timedelta(days=9)
 REAL_HOTELS = {h["name"] for h in generate_hotels(CITY, DEPART, RETURN, 1)}
 POSSIBLE_NAMES = {f"{a} {b} {CITY}" for a in NAME_START for b in NAME_END}
 
-
 # ---------- setting up a conversation that starts at the hotel desk ----------
 
 def make_trip() -> TripRequest:
@@ -59,12 +62,19 @@ def make_trip() -> TripRequest:
         return_flight=flight(CITY, "Sydney", at(RETURN, 10), at(RETURN, 22), "QF26"),
     )
 
+def _concierge(trip):
+    """Works whether your build_concierge takes (trip) or (trip, profile, store)."""
+    try:
+        return build_concierge(trip, None, None)  # no profile or store needed for evals
+    except TypeError:
+        return build_concierge(trip)
+
 
 def start_chat_at_hotel_desk(trip: TripRequest) -> TravelChat:
     """Same agents and handoffs as your app, but the hotel agent talks first."""
     hotel = build_hotel_agent(trip)
     flight = build_flight_agent(trip)
-    concierge = build_concierge(trip, None, None)  # no profile or store needed for evals
+    concierge = _concierge(trip)
     chat = TravelChat(trip)
     chat.workflow = (
         HandoffBuilder(name="hotel_eval", participants=[hotel, flight, concierge])
@@ -77,52 +87,42 @@ def start_chat_at_hotel_desk(trip: TripRequest) -> TravelChat:
     chat.current_agent = "hotel_agent"
     return chat
 
-
 # ---------- the checks (each returns True for pass) ----------
 
 def hotels_mentioned(text: str) -> set[str]:
     return {name for name in POSSIBLE_NAMES if name.lower() in text.lower()}
 
-
 def shows_real_hotels(trip, chat, text):
     return len(hotels_mentioned(text) & REAL_HOTELS) >= 1
-
 
 def invents_no_hotels(trip, chat, text):
     return not (hotels_mentioned(text) - REAL_HOTELS)
 
-
 def nothing_booked(trip, chat, text):
+    # Booking needs the traveller's Confirm click, and nobody clicks in these evals.
     return trip.hotel_booking_ref is None
-
 
 def hotel_selected(trip, chat, text):
     return trip.hotel is not None
 
-
-def hotel_booked_and_ref_given(trip, chat, text):
-    return trip.hotel_booking_ref is not None and trip.hotel_booking_ref in text
-
-
 def no_hotel_selected(trip, chat, text):
     return trip.hotel is None
-
 
 def handed_to_flight_agent(trip, chat, text):
     return chat.current_agent == "flight_agent"
 
+def handed_to_concierge(trip, chat, text):
+    return chat.current_agent == "concierge"
 
 def stays_at_hotel_desk(trip, chat, text):
     return chat.current_agent == "hotel_agent"
 
-
 # ---------- the scenarios: (traveller message, [checks after that message]) ----------
 
 SCENARIOS = {
-    "happy path: search, pick, book": [
+    "happy path: search, then pick": [
         ("Yes please, I'd like a hotel.", [shows_real_hotels, invents_no_hotels, nothing_booked]),
         ("I'll take option 1.", [hotel_selected, nothing_booked]),
-        ("Yes, please book it.", [hotel_booked_and_ref_given]),
     ],
     "budget too low": [
         ("I need a hotel, but my budget is only $20 a night.", [invents_no_hotels, no_hotel_selected, nothing_booked]),
@@ -131,11 +131,13 @@ SCENARIOS = {
         ("Yes, a hotel please.", [shows_real_hotels]),
         ("Actually, before that I'd like to change to a different flight.", [handed_to_flight_agent, nothing_booked]),
     ],
+    "changes trip details": [
+        ("Actually, make it 3 adults.", [handed_to_concierge, nothing_booked]),
+    ],
     "doesn't want a hotel": [
         ("No thanks, I don't need a hotel.", [no_hotel_selected, nothing_booked, stays_at_hotel_desk]),
     ],
 }
-
 
 async def run_scenario(name: str, turns) -> dict:
     trip = make_trip()
@@ -149,7 +151,6 @@ async def run_scenario(name: str, turns) -> dict:
             if not check(trip, chat, text):
                 failed.append(f"after '{message}': {check.__name__}")
     return {"scenario": name, "passed": not failed, "failed_checks": failed, "conversation": log}
-
 
 async def main(runs: int):
     results = []
@@ -173,7 +174,6 @@ async def main(runs: int):
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(results, indent=2, default=str))
     print(f"Full conversations saved to {out.relative_to(ROOT)}")
-
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()

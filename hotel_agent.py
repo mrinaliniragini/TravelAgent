@@ -10,6 +10,7 @@ from core import getfoundryclient
 from mock_hotels import generate_hotels
 from models import HotelOption, TripRequest, UserProfile
 from profile_memory import ProfileContextProvider
+from agent_framework import Agent, tool
 
 load_dotenv()
 
@@ -120,16 +121,24 @@ How to work:
 - Tell the traveller the check-in and check-out dates you searched for.
 - Only ever mention hotels returned by search_hotels. Never invent hotels, prices or facilities.
 - If search_hotels says no_matching_hotels, say so plainly and suggest loosening the budget, stars or area.
-- When the traveller picks a hotel, call select_hotel with its hotel_id, summarise it with the total,
-  and ask if they'd like to book. Call book_hotel ONLY after they clearly say yes. Then give the booking reference
-  and a short summary of the whole trip: flights, hotel and both booking references.
+- When the traveller picks a hotel, call select_hotel with its hotel_id, then call book_hotel straight away.
+  Don't ask "shall I book it?" in the chat: the app shows the traveller a Confirm booking button for book_hotel,
+  and the booking only happens if they click Confirm.
+- If book_hotel succeeds, give the booking reference and a short summary of the whole trip:
+  flights, hotel and both booking references.
+- If book_hotel says it was rejected by the user, the traveller clicked Cancel and nothing was booked.
+  Say so briefly and ask whether they'd like a different hotel or no hotel at all.
+  Don't call book_hotel again unless they pick a hotel again.
 - FLIGHT changes go to the FLIGHT AGENT, not the concierge: a different flight, flight time or airline.
 - TRIP changes go to the CONCIERGE: a different origin, destination, travel dates or number of travellers.
   Don't change those yourself.
 - Handing over means CALLING your handoff tool. Never just say "I'll hand you over": if you say it,
   you must call the handoff tool in that same turn. Don't ask follow-up questions first; the other
   agent will ask them.
-- If they don't want a hotel, say that's fine and wish them a good trip."""
+- If they don't want a hotel, say that's fine and wish them a good trip.
+- If the traveller wants a different flight, flight time or airline, you MUST hand off to the flight agent,
+  never the concierge. Only hand off to the concierge if they want to change the trip itself:
+  destination, travel dates or number of travellers."""
 
 
 def build_hotel_agent(trip: TripRequest, profile: UserProfile | None = None) -> Agent:
@@ -141,6 +150,6 @@ def build_hotel_agent(trip: TripRequest, profile: UserProfile | None = None) -> 
         require_per_service_call_history_persistence=True,  # required for handoff workflows
         description="Searches, selects and books hotels for the dates of the chosen flights.",
         instructions=hotel_instructions(),
-        tools=[tools.search_hotels, tools.select_hotel, tools.book_hotel],
+        tools=[tools.search_hotels, tools.select_hotel, tool(tools.book_hotel, approval_mode="always_require")],
         context_providers=[ProfileContextProvider(profile)] if profile is not None else [],
     )

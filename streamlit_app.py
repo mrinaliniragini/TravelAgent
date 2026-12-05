@@ -47,6 +47,19 @@ def ask_workflow(prompt: str) -> list[tuple[str, str]]:
     return st.session_state.loop.run_until_complete(st.session_state.chat.send(prompt))
 
 
+def answer_approval(approved: bool) -> None:
+    """The traveller clicked Confirm or Cancel: send it to the waiting agent and show its reply."""
+    st.session_state.messages.append({"role": "user", "content": "✅ Confirmed booking" if approved else "✖️ Cancelled booking"})
+    with st.spinner("Booking..." if approved else "Cancelling..."):
+        try:
+            replies = st.session_state.loop.run_until_complete(st.session_state.chat.answer_approval(approved))
+        except Exception as e:  # show the full error while developing
+            st.exception(e)
+            replies = [("hotel_agent", f"Sorry, something went wrong: `{e}`")]
+    for agent, text in replies:
+        st.session_state.messages.append({"role": "assistant", "agent": agent, "content": text})
+
+
 def show_flight(label, flight):
     st.markdown(f"**{label}:** {flight.airline} {flight.flight_number}  \n"
                 f"{flight.departure:%a %d %b %H:%M} → {flight.arrival:%H:%M} · "
@@ -117,7 +130,23 @@ for msg in st.session_state.messages:
             st.caption(AGENT_LABELS.get(msg["agent"], msg["agent"]))
         st.markdown(msg["content"])
 
-if prompt := st.chat_input("Type your message"):
+# While a booking waits for approval, show Confirm / Cancel instead of the chat box.
+chat: TravelChat = st.session_state.chat
+if chat.waiting_for_approval == "book_hotel":
+    with st.container(border=True):
+        st.markdown("#### 🏨 Please confirm your hotel booking")
+        if trip.hotel:
+            show_hotel(trip.hotel)
+            st.markdown(f"**Total: ${trip.hotel_total():,.0f} AUD**")
+        confirm, cancel = st.columns(2)
+        if confirm.button("✅ Confirm booking", type="primary", use_container_width=True):
+            answer_approval(True)
+            st.rerun()
+        if cancel.button("✖️ Cancel", use_container_width=True):
+            answer_approval(False)
+            st.rerun()
+
+elif prompt := st.chat_input("Type your message"):
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
