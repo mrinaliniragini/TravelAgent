@@ -3,13 +3,14 @@ import random
 import string
 from datetime import date
 from typing import Annotated, Optional
-from agent_framework import Agent
+from agent_framework import Agent, tool
 from dotenv import load_dotenv
 from pydantic import Field
 from core import getfoundryclient
 from models import FlightOption, TripRequest, UserProfile
 from profile_memory import ProfileContextProvider
 from mock_flights import NO_PREFERENCE, airline_matches, generate_flights
+
 
 load_dotenv()
 

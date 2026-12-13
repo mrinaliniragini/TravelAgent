@@ -11,6 +11,7 @@ dependencies = [
     "azure-ai-projects>=2.2.0",
     "azure-data-tables>=12.7.0",
     "azure-identity>=1.27.0",
+    "azure-search-documents>=12.1.0",
     "openai>=3.57.0",
     "pydantic>=2",
     "python-dotenv>=1.2.4",
